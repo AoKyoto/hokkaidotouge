@@ -261,8 +261,11 @@ let cameraMode=0;const keys={};
 const touch = { throttle: false, brake: false, steer: 0, pointer: null, centerX: 0, centerY: 0, angle: 0 };
 const touchHud = document.createElement('div'); touchHud.id = 'mobileControls';
 touchHud.innerHTML = `
-  <div class="steering-area"><div class="steering-wheel" id="steeringWheel" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><span class="wheel-grip"></span><span class="wheel-hub">EH</span></div><small>STEER</small></div>
-  <div class="pedals"><button class="touch-pedal drift-pedal" id="touchDrift" type="button">DRIFT</button><button class="touch-pedal brake-pedal" id="touchBrake" type="button">BRAKE<br><small>REVERSE</small></button><button class="touch-pedal gas-pedal" id="touchGas" type="button">GAS</button></div>`;
+  <div class="steering-area">
+    <div class="steering-wheel" id="steeringWheel" role="slider" aria-label="Steering" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><span class="wheel-hub">EH</span></div>
+    <div class="steer-buttons"><button class="touch-pedal" id="touchLeft" type="button" aria-label="Steer left">◀</button><button class="touch-pedal" id="touchRight" type="button" aria-label="Steer right">▶</button></div>
+  </div>
+  <div class="pedals"><button class="touch-pedal drift-pedal" id="touchDrift" type="button">HAND<br>BRAKE</button><button class="touch-pedal brake-pedal" id="touchBrake" type="button">BRAKE<br><small>REVERSE</small></button><button class="touch-pedal gas-pedal" id="touchGas" type="button">GAS</button></div>`;
 document.body.appendChild(touchHud);
 
 // Detect touch-first devices and select the matching control scheme automatically.
@@ -301,8 +304,9 @@ function bindPedal(id, property) {
   el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
 }
 bindPedal('#touchDrift', 'handbrake'); bindPedal('#touchGas', 'throttle'); bindPedal('#touchBrake', 'brake');
+bindPedal('#touchLeft', 'left'); bindPedal('#touchRight', 'right');
 const text=(id,value)=>{const el=document.querySelector(id);if(el.textContent!==value)el.textContent=value};
-const releaseKeys=()=>{for(const key in keys)keys[key]=false;touch.throttle=touch.brake=touch.handbrake=false;touch.steer=0;};
+const releaseKeys=()=>{for(const key in keys)keys[key]=false;touch.throttle=touch.brake=touch.handbrake=touch.left=touch.right=false;setTouchSteer(0);touch.pointer=null;for(const b of touchHud.querySelectorAll('.pressed'))b.classList.remove('pressed');};
 // In multiplayer each player gets their own spot, a short gap up the road.
 const resetCar=()=>Object.assign(player,W.START,{z:W.START.z-net.slot*12,speed:0,wheelAngle:0,slip:0});
 // What each tuning level does to the car.
@@ -375,8 +379,9 @@ function multiplayerPanel({card,add,t}){
 function applyTime(){graphics.setTime(menu.state.time);for(const l of headlights.children)if(l.isSpotLight)l.intensity=graphics.lamps>.9?220:0;}
 const LEVELS=['100','75','50','25','0'];
 const applyVolume=()=>sound.levels({master:menu.state.volume/100,car:menu.state.carVol/100,train:menu.state.trainVol/100,nature:menu.state.natureVol/100});
+const applySteering=()=>{releaseKeys();touchHud.classList.toggle('use-buttons',menu.state.steering==='buttons');};
 menu=createMenu({
- settings:{language:['en',['en','ja','es']],graphics:['medium',['potato','low','medium','high']],view:['auto',['auto','near','far']],auto:['on',['on','off']],time:['day',['day','evening','night']],sound:['on',['on','off']],volume:['100',LEVELS],carVol:['100',LEVELS],trainVol:['100',LEVELS],natureVol:['100',LEVELS],
+ settings:{...(mobileDevice&&{steering:['wheel',['wheel','buttons']]}),language:['en',['en','ja','es']],graphics:['medium',['potato','low','medium','high']],view:['auto',['auto','near','far']],auto:['on',['on','off']],time:['day',['day','evening','night']],sound:['on',['on','off']],volume:['100',LEVELS],carVol:['100',LEVELS],trainVol:['100',LEVELS],natureVol:['100',LEVELS],
   car:['integra',Object.keys(CAR_NAMES)],paint:['factory',['factory',...Object.keys(COLORS).filter(c=>c!=='gold')]],
   rims:['factory',['factory','silver','black','gold','white','red']],wing:['off',['off','on']],glow:['off',['off','blue','pink','green','purple','red','yellow']],
   engine:['stock',['stock','sport','race']],brakes:['stock',['stock','sport','race']],grip:['stock',['stock','sport','race']],drift:['stock',['stock','sport','race']],ride:['stock',['stock','dropped','slammed']]},
@@ -387,6 +392,7 @@ menu=createMenu({
   if(key==='view')graphics.setView(value);
   if(key==='sound')sound.mute(value==='off');
   applyVolume();
+  if(key==='steering')applySteering();
   if(key==='car'){garage.select(value);applyTune();}
   if(['engine','brakes','grip','drift'].includes(key))applyTune();
   if(['paint','rims','wing','glow'].includes(key))garage.style({[key]:value});
@@ -451,7 +457,7 @@ addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 addEventListener('blur',releaseKeys);
 graphics.setQuality(menu.state.graphics);graphics.setView(menu.state.view);applyTime();updateLanguage();menu.draw();
 if(loader.classList.contains('hide'))menu.enable();
-sound.mute(menu.state.sound==='off');applyVolume();
+sound.mute(menu.state.sound==='off');applyVolume();applySteering();
 garage.style(menu.state);garage.select(menu.state.car);applyTune();
 
 // ---------- Loop ----------
@@ -477,7 +483,7 @@ function animate(){requestAnimationFrame(animate);const seconds=clock.getDelta()
  policeLamps.forEach((material,k)=>material.color.set((Math.floor(clock.elapsedTime*5)+k)%2?0xff1808:0x4a0804));
  const input={
   handbrake:keys[' ']||touch.handbrake,throttle:keys.w||keys.arrowup||touch.throttle,brake:keys.s||keys.arrowdown||touch.brake,
-  steer:Math.max(-1,Math.min(1,(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+touch.steer))
+  steer:Math.max(-1,Math.min(1,(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(touch.right?1:0)-(touch.left?1:0)+touch.steer))
  };
  if(!menu.open)W.stepCar(player,input,dt,[...states.slice(1),...carriages]);
  const hit=menu.open?0:player.impact||0;

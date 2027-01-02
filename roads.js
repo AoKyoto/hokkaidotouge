@@ -82,13 +82,18 @@ export function buildRoads({ batch, ribbon, glow }) {
   }), metalness: .6, roughness: .5, alphaTest: .5, polygonOffset: true, polygonOffsetFactor: -2 });
   for (const v of W.GRID) for (let z = -215; z < 240; z += 47) batch(flatPlane(.9, .9), lid, { matrix: at(v + (z % 2 ? 2.2 : -3.8), .04, z) });
 
-  // ---------- Passes and coast: red grip surface, chevron boards, reflective studs ----------
-  const grip = standard({ color: 0x8d3d31, roughness: .95 });
+  // ---------- Passes and coast: chevron boards, reflective studs ----------
   const chevron = left => standard({ map: picture(256, 192, (g, w, h) => {
     g.fillStyle = '#f2c21a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#15171a'; g.lineWidth = 34;
     for (const x of [62, 138]) { g.beginPath(); g.moveTo(left ? x + 55 : x, 24); g.lineTo(left ? x : x + 55, h / 2); g.lineTo(left ? x + 55 : x, h - 24); g.stroke(); }
   }) });
   const arrows = { left: chevron(true), right: chevron(false) };
+  // Anti-slip paint: red bands across each lane, edged in cream, closer together nearer the bend.
+  const grip = standard({ map: picture(128, 128, (g, w, h) => {
+    g.fillStyle = '#a2412f'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i++) { g.fillStyle = ['#b9533c', '#8a3427', '#c06a4e'][i % 3]; g.fillRect(i * 53 % w, i * 97 % 131 % h, 2, 2); }
+    g.fillStyle = '#e9dcc0'; g.fillRect(0, 0, w, 11); g.fillRect(0, h - 11, w, 11);
+  }), roughness: .95 });
   const post = standard({ color: 0x8c9095, metalness: .6, roughness: .45 });
   const amberEye = glow('#ffab1a', 1.8), whiteEye = glow('#e8f2ff', 1.4);
   const stud = box(.16, .05, .22);
@@ -100,12 +105,29 @@ export function buildRoads({ batch, ribbon, glow }) {
     const yaw = i => { const [dx, dz] = direction(i); return Math.atan2(-dx, -dz); };
     const turning = path.map((_, i) => { const d = yaw(Math.min(i + 3, n - 1)) - yaw(Math.max(i - 3, 0)); return Math.atan2(Math.sin(d), Math.cos(d)); });
     const sharp = turning.map(d => Math.abs(d) > .42);
+    const along = [0];
+    for (let i = 1; i < n; i++) along.push(along[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+    const pointAt = d => {
+      let i = 1; while (i < n - 1 && along[i] < d) i++;
+      const t = (d - along[i - 1]) / (along[i] - along[i - 1] || 1), mix = (a, b) => a + (b - a) * t;
+      return [[mix(path[i - 1][0], path[i][0]), mix(path[i - 1][1], path[i][1])], mix(heights[i - 1], heights[i])];
+    };
+    const painted = [];
+    // `from` is the edge of the bend; `way` is -1 on the approach and +1 beyond the exit.
+    const bands = (from, way) => {
+      for (let k = 0, d = 2; k < 8; k++, d += 2.4 + k * .35) {
+        const near = from + way * d, far = near + way * 1.5, lo = Math.min(near, far), hi = Math.max(near, far);
+        if (lo < 0 || hi > along[n - 1] || painted.some(s => Math.abs(s - lo) < 2.2)) continue;
+        painted.push(lo);
+        const [a, ha] = pointAt(lo), [b, hb] = pointAt(hi);
+        for (const [left, right] of [[-4.7, -.5], [.5, 4.7]]) batch(ribbon([a, b], [ha, hb], left, right, lift + .004, hi - lo), grip);
+      }
+    };
     for (let i = 1; i < n; i++) {
       if (!sharp[i] || sharp[i - 1]) continue;
       let end = i; while (end < n - 1 && sharp[end + 1]) end++;
       if (end - i < 2) continue;
-      for (const [from, to] of [[i - 7, i - 1], [end + 1, end + 7]]) if (from >= 0 && to < n)
-        batch(ribbon(path.slice(from, to + 1), heights.slice(from, to + 1), -5.2, 5.2, lift), grip);
+      bands(along[i], -1); bands(along[end], 1);
       for (let k = i; k <= end; k += 2) {
         const [dx, dz] = direction(k), out = turning[k] > 0 ? 1 : -1;            // a left-hand bend has its outside on the right
         const x = path[k][0] - dz * 8.4 * out, z = path[k][1] + dx * 8.4 * out;
