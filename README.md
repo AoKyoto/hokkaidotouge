@@ -6,8 +6,11 @@ A browser-based 3D driving experience set in a stylized Hokkaido / Jozankei area
 
 ## Features
 - Drive a Honda Integra DC2 Type R on Hokkaido-inspired roads
+- Japanese road details: pavements, painted 止まれ and speed limits, chevrons on bends, reflective studs, blue overhead signs
+- Coin parking with parked cars behind the shops
+- Sound & volume menu: master, car, train, water and grass
 - Two mountain passes, two cities, a small highway, rice fields, sea and forest
-- Temples, shrines, churches, a government hall, shops, vending machines, a railway with level crossings and a train that stops at Inaho Station
+- Temples, shrines, churches, a government hall, shops, vending machines, a railway with level crossings and a train every 3–5 minutes (the Inaho Station train and a coal steam train take turns)
 - Sounds for the train (heard from far off), the sea, the rice fields and grass
 - Loading screen, title screen and options (graphics, view distance, auto optimize)
 - Day / dusk / night cycle + quality presets

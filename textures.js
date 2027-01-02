@@ -45,8 +45,8 @@ export function asphalt() {
     const grain = tiled(u, v, 160, 3), blotch = tiled(u, v, 6, 11);
     const track = Math.max(...[.14, .36, .64, .86].map(c => Math.exp(-(((u - c) / .045) ** 2))));   // tyre wear
     const patch = u > .58 && u < .88 && v > .2 && v < .42 ? 1 : 0;
-    const crack = Math.abs(tiled(u, v, 9, 40) - .5) < .006 && tiled(u, v, 4, 8) > .55 ? 1 : 0;
-    const shade = (62 + (grain - .5) * 30 + (blotch - .5) * 20 - track * 9 - patch * 12 - crack * 28);
+    const crack = Math.abs(tiled(u, v, 9, 40) - .5) < .004 && tiled(u, v, 4, 8) > .68 ? 1 : 0;
+    const shade = (62 + (grain - .5) * 30 + (blotch - .5) * 20 - track * 9 - patch * 7 - crack * 12);
     return { color: [shade, shade + 1, shade + 4], height: grain * .7 - crack, rough: .93 - track * .16 - patch * .05, ao: 1 - crack * .5 };
   });
 }

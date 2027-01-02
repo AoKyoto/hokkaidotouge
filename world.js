@@ -352,12 +352,50 @@ for (const side of [-1, 1]) {
   barriers.push(...line(SHED.x + ox - SHED.dx * h, SHED.z + oz - SHED.dz * h, SHED.x + ox + SHED.dx * h, SHED.z + oz + SHED.dz * h, .5, 1));
 }
 
+// Overhead direction signs at both ends of the expressway. (dx, dz) is the way the reader is driving.
+export const GANTRIES = [CURVES[3], CURVES[4]].flatMap(({ path, half }) => [[9, 1, 'Shinminato'], [path.length - 10, -1, 'Sapporo']].map(([i, way, to]) => {
+  const [ax, az] = path[i - 1], [bx, bz] = path[i + 1], l = Math.hypot(bx - ax, bz - az) || 1;
+  return { x: path[i][0], z: path[i][1], dx: (bx - ax) / l * way, dz: (bz - az) / l * way, half, to };
+}));
+// Coin parking beside the shops: a row of bays, some with cars left in them.
+export const PARKING = [], PARKED = [];
+{
+  const fits = lot => {
+    for (let x = -lot.w / 2; x <= lot.w / 2; x += lot.w / 8) for (let z = -lot.d / 2; z <= lot.d / 2; z += lot.d / 8) {
+      const px = lot.x + x, pz = lot.z + z;
+      if (distanceToRoad(px, pz) < ROAD_HALF + 4 || Math.abs(heightAt(px, pz)) > .3 || Math.abs(px - RAIL_X) < 14) return false;
+    }
+    return ![...LANDMARKS, ...SHOPS, ...SUBWAYS, ...BUILDINGS, ...PADDIES].some(o => overlap(lot, o, .6)) &&
+      !PARKING.some(o => overlap(lot, o, 12)) && !precinct(lot.x, lot.z, 8) &&
+      ![...VENDING, ...FLAGS, ...POLES, ...LANTERNS, ...SIGNS].some(p => inRect(p.x, p.z, 1, [lot]));
+  };
+  const pick = seeded(77);
+  for (const s of SHOPS) {
+    if (PARKING.length >= 14) break;
+    const lot = [[-s.face * 9.4, 0, false], [0, 10.9, true], [0, -10.9, true], [-s.face * 17, 0, true], [s.face * 14, 0, false], [0, 22, true], [0, -22, true]]
+      .map(([ox, oz, alongX]) => rect(s.x + ox, s.z + oz, alongX ? 16 : 7, alongX ? 7 : 16, { alongX })).find(fits);
+    if (!lot) continue;
+    PARKING.push(lot);
+    for (let bay = 0; bay < 5; bay++) {
+      if (pick() > .62 || PARKED.length >= 32) continue;
+      const along = -8 + 1.4 + bay * 2.8, nose = pick() < .5 ? 0 : Math.PI;
+      PARKED.push({ x: lot.x + (lot.alongX ? along : 0), z: lot.z + (lot.alongX ? 0 : along), heading: (lot.alongX ? 0 : Math.PI / 2) + nose, alongX: lot.alongX, type: [0, 1, 3][Math.floor(pick() * 3)], colour: Math.floor(pick() * 6) });
+    }
+  }
+  // The pay machine stands at the spare end of the row.
+  for (const lot of PARKING) lot.machine = { x: lot.x + (lot.alongX ? 7 : 0), z: lot.z + (lot.alongX ? 0 : 7), r: .5 };
+  for (const list of [TREES, BLOSSOMS]) for (let i = list.length - 1; i >= 0; i--) if (inRect(list[i].x, list[i].z, 1.5, PARKING)) list.splice(i, 1);
+}
+export const onPavement = (x, z) => onSidewalk(x, z) || inRect(x, z, 0, PARKING);
+
 export const CIRCLES = [
+  ...PARKING.map(lot => lot.machine),
+  ...GANTRIES.flatMap(g => [-1, 1].map(s => ({ x: g.x - g.dz * (g.half + 2) * s, z: g.z + g.dx * (g.half + 2) * s, r: .3 }))),
   ...ROCKS, ...POLES, ...barriers, ...LANTERNS, ...ARROWS, ...FLAGS, ...VENDING, ...TREES, ...BLOSSOMS, ...POSTS,
   ...TORII.flatMap(t => [-1, 1].map(s => ({ x: t.x - t.dz * t.half * s, z: t.z + t.dx * t.half * s, r: .5 }))),
   ...SIGNS.map(s => ({ x: s.x, z: s.z, r: .15 }))
 ];
-export const RECTS = [...BUILDINGS, ...SOLIDS].map(b => ({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2 }));
+export const RECTS = [...BUILDINGS, ...SOLIDS, ...PARKED.map(c => ({ x: c.x, z: c.z, w: c.alongX ? 1.7 : 4, d: c.alongX ? 4 : 1.7 }))].map(b => ({ minX: b.x - b.w / 2, maxX: b.x + b.w / 2, minZ: b.z - b.d / 2, maxZ: b.z + b.d / 2 }));
 
 // ---------- Collisions ----------
 // A car is three overlapping circles along its length, so the hitbox rotates with it.
@@ -396,6 +434,24 @@ function pushOut(c, others) {
   }
   return [px, pz];
 }
+
+// Raised pavements beside the town and city streets, in short lengths. `side` is the side of the road.
+export const SIDEWALKS = [];
+for (const [xs, zs] of [[GRID, GRID], [CITY.xs, CITY.zs]]) for (const alongZ of [true, false]) {
+  const lines = alongZ ? xs : zs, cross = alongZ ? zs : xs;
+  for (const v of lines) for (let i = 0; i < cross.length - 1; i++) for (const side of [-1, 1]) {
+    // The north-south pavement owns each corner; the east-west one stops short of it.
+    const from = cross[i] + (alongZ ? 6 : 9.2), to = cross[i + 1] - (alongZ ? 6 : 9.2), count = Math.ceil((to - from) / 4), step = (to - from) / count;
+    for (let k = 0; k < count; k++) {
+      const along = from + (k + .5) * step, off = v + side * 7.65;
+      const p = alongZ ? { x: off, z: along, w: 3.1, d: step, side } : { x: along, z: off, w: step, d: 3.1, side };
+      // Leave a gap where another road cuts through.
+      const clear = [-.5, 0, .5].every(t => distanceToRoad(p.x + (alongZ ? 0 : t * step), p.z + (alongZ ? t * step : 0)) > 7.4);
+      if (clear && !RECTS.some(r => p.x + p.w / 2 > r.minX && p.x - p.w / 2 < r.maxX && p.z + p.d / 2 > r.minZ && p.z - p.d / 2 < r.maxZ)) SIDEWALKS.push(p);
+    }
+  }
+}
+export const onSidewalk = (x, z) => SIDEWALKS.some(p => Math.abs(x - p.x) <= p.w / 2 && Math.abs(z - p.z) <= p.d / 2);
 
 // ---------- Driving ----------
 export const MAX_SPEED = 35, MAX_REVERSE = 9, WHEELBASE = 2.6;
@@ -474,10 +530,27 @@ export function stepCar(car, input, dt, others = []) {
 
 // ---------- Train ----------
 // A four-car train runs north to south and comes round again about once a minute.
-export const TRAIN = { z: -250, speed: 18, length: 62 };
+export const TRAIN = { z: -250, speed: 18, length: 62, kind: 'diesel', away: 0, since: 0, served: false };
 export const TRAIN_WAIT = 10;             // seconds standing at the station
-// The train brakes into the station, waits, pulls away, and calls again on its next lap.
-export function stepTrain(train, dt) {
+export const STEAM_SPEED = 14;
+const GONE = -2000;                        // where the train is kept between visits
+// A train appears every three to five minutes, taking turns: the station train, which calls at
+// Inaho, then a coal-fired steam train, which runs straight through.
+export function stepTrain(train, dt, random = Math.random) {
+  if (train.away > 0) {
+    train.away -= dt; train.z = GONE; train.speed = 0;
+    if (train.away > 0) return;
+    train.away = 0; train.since = 0; train.served = false;
+    train.kind = train.kind === 'steam' ? 'diesel' : 'steam';
+    train.z = -520; train.speed = train.kind === 'steam' ? STEAM_SPEED : TRAIN.speed;
+    return;
+  }
+  train.since = (train.since || 0) + dt;
+  const leave = () => {
+    if (train.z <= 520) return;
+    train.away = Math.max(45, 180 + random() * 120 - train.since); train.z = GONE; train.speed = 0;
+  };
+  if (train.kind === 'steam') { train.speed = STEAM_SPEED; train.braking = false; train.z += train.speed * dt; leave(); return; }
   if (train.wait > 0) {
     train.wait -= dt; train.speed = 0;
     if (train.wait > 0) return;
@@ -491,8 +564,8 @@ export function stepTrain(train, dt) {
   const move = train.speed * dt;
   if (!train.served && left >= 0 && move >= left) { train.z = STATION.z; train.speed = 0; train.braking = false; train.wait = TRAIN_WAIT; return; }
   train.z += move;
-  if (train.z > 520) { train.z = -520; train.served = false; }
-  else if (left < 0) train.served = true;       // started beyond the station
+  if (left < 0) train.served = true;       // started beyond the station
+  leave();
 }
 export const trainCircles = train => Array.from({ length: TRAIN.length / 2 + 1 }, (_, i) => ({ x: RAIL_X, z: train.z - TRAIN.length / 2 + i * 2, isTrain: true, heading: 0 }));
 
@@ -510,7 +583,7 @@ export function soundscape(car, train) {
     sea: clamp01((-200 - car.x) / 100),
     paddy: clamp01(1 - paddy / 45),
     splash: paddy === 0 ? clamp01(speed / 12) : 0,
-    grass: paddy > 0 && road > ROAD_HALF + .5 ? clamp01(speed / 14) : 0,     // tyres on the verge
+    grass: paddy > 0 && road > ROAD_HALF + .5 && !onPavement(car.x, car.z) ? clamp01(speed / 14) : 0,     // tyres on the verge
     verge: clamp01((road - ROAD_HALF) / 14)                                  // how far out into the open
   };
 }
@@ -551,6 +624,21 @@ export function createTraffic(route, speed, along = 0) {
   return car;
 }
 
+// Start `plan` ([route, how many] pairs) as far from each other and from `avoid` as their loops allow.
+export function placeTraffic(plan, avoid) {
+  const cars = [], taken = [avoid];
+  for (const [route, count] of plan) for (let k = 0; k < count; k++) {
+    let best = null, room = -1;
+    for (let n = 0; n < 40; n++) {
+      const car = createTraffic(route, 11 + cars.length % 4 * 1.5, (n + .35) / 40);
+      const gap = Math.min(...taken.map(p => Math.hypot(p.x - car.x, p.z - car.z)));
+      if (gap > room) { best = car; room = gap; }
+    }
+    cars.push(best); taken.push(best);
+  }
+  return cars;
+}
+
 export function stepTraffic(car, dt, others, train) {
   const path = ROUTES[car.route];
   let [tx, tz] = path[car.next];
@@ -566,13 +654,20 @@ export function stepTraffic(car, dt, others, train) {
   let blocked = others.some(o => o !== car && !o.isTrain && (o.isPlayer || !car.creep) && blockedBy(o));
   car.waited = blocked ? car.waited + dt : 0;
   if (car.waited > 4) { car.creep = 3; car.waited = 0; }
+  // Keep a good gap to the traffic in front, so cars stay spread out.
+  let follow = Infinity;
+  for (const o of others) {
+    if (o === car || o.isTrain || o.isPlayer || o.route === undefined) continue;
+    const dx = o.x - car.x, dz = o.z - car.z, ahead = dx * fx + dz * fz;
+    if (ahead >= 9 && ahead < 40 && Math.abs(dx * fz - dz * fx) < 3 && Math.cos(o.heading - car.heading) > .7) follow = Math.min(follow, 4 + car.cruise * (ahead - 9) / 35);
+  }
   // Level crossing: wait at the barrier while the train is near.
   const toRail = RAIL_X - car.x;
   if (train && Math.abs(toRail) > 6 && Math.abs(toRail) < 20 && Math.sign(toRail) === Math.sign(fx) && Math.abs(fx) > .5 &&
       train.z + TRAIN.length / 2 > car.z - 90 && train.z - TRAIN.length / 2 < car.z + 10) blocked = true;
   // Ease off for bends.
   const bend = Math.abs(Math.atan2(Math.sin(Math.atan2(car.x - tx, car.z - tz) - car.heading), Math.cos(Math.atan2(car.x - tx, car.z - tz) - car.heading)));
-  const target = blocked ? 0 : dist < 14 && path[car.next][2] ? Math.min(car.cruise, 6) : car.route > 4 && bend > .2 ? Math.min(car.cruise, 9) : car.cruise;
+  const target = blocked ? 0 : Math.min(follow, dist < 14 && path[car.next][2] ? Math.min(car.cruise, 6) : car.route > 4 && bend > .2 ? Math.min(car.cruise, 9) : car.cruise);
   car.speed += Math.max(-30 * dt, Math.min(5 * dt, target - car.speed));
   if (dist < 4.5) { car.next = (car.next + 1) % path.length; [tx, tz] = path[car.next]; dist = Math.hypot(tx - car.x, tz - car.z); }
   const want = Math.atan2(car.x - tx, car.z - tz);

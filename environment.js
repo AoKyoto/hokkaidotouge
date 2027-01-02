@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Water } from 'three/addons/objects/Water.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as W from './world.js';
+import { buildRoads } from './roads.js';
 import * as T from './textures.js';
 
 const dummy = new THREE.Object3D(), tint = new THREE.Color();
@@ -141,7 +142,7 @@ export function buildEnvironment(scene) {
     g.setIndex(ids); g.computeVertexNormals(); return g;
   }
   const asphalt = standard({ ...T.asphalt(), color: 0xc9ccd2 });
-  const gravel = standard({ ...repeat(T.rock(), 1, 3), color: 0x9a9284, roughness: 1 });
+  const gravel = standard({ ...repeat(T.rock(), 1, 3), color: 0xbab4a8, roughness: 1 });
   const concrete = standard({ ...T.concrete(), side: THREE.DoubleSide });
   const paint = standard({ color: 0xdedbd0, roughness: .65 }), amber = standard({ color: 0xd9a636, roughness: .65 });
   const [first, , , last] = W.GRID;
@@ -157,8 +158,6 @@ export function buildEnvironment(scene) {
     for (let i = 0; i < 3; i++) {
       const a = W.GRID[i], b = W.GRID[i + 1];
       for (const side of [-1, 1]) {
-        for (const [run] of [[straight(v, a + 7, v, b - 7)], [straight(a + 7, v, b - 7, v)]])
-          batch(ribbon(run, flat(run), side * 6, side * 7.5, .012, 4), gravel);
         for (const run of [straight(v + side * 5.6, a + 7, v + side * 5.6, b - 7), straight(a + 7, v + side * 5.6, b - 7, v + side * 5.6)])
           batch(ribbon(run, flat(run), -.09, .09, .045), paint);
       }
@@ -394,7 +393,7 @@ export function buildEnvironment(scene) {
   scatter(trunk, bark, blossoms, set, { far: 300 });
 
   // Ground cover: points anywhere outside the roads, buildings and sea.
-  const free = (x, z, gap) => W.distanceToRoad(x, z) > gap && Math.abs(x - W.RAIL_X) > 4 && !W.PADDIES.some(p => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1) && !W.RECTS.some(r => x > r.minX - .5 && x < r.maxX + .5 && z > r.minZ - .5 && z < r.maxZ + .5);
+  const free = (x, z, gap) => W.distanceToRoad(x, z) > gap && !W.onPavement(x, z) && Math.abs(x - W.RAIL_X) > 4 && !W.PADDIES.some(p => Math.abs(x - p.x) < p.w / 2 + 1 && Math.abs(z - p.z) < p.d / 2 + 1) && !W.RECTS.some(r => x > r.minX - .5 && x < r.maxX + .5 && z > r.minZ - .5 && z < r.maxZ + .5);
   const spread = (count, gap, make) => {
     const out = [];
     for (let k = 0; out.length < count && k < count * 3; k++) {
@@ -412,6 +411,8 @@ export function buildEnvironment(scene) {
       if (heads && i % 3 === 0) { g.fillStyle = heads[i % heads.length]; g.beginPath(); g.arc(x + (rand() - .5) * 8, top + 4, 4 + rand() * 3, 0, 7); g.fill(); }
     }
   });
+  buildRoads({ batch, ribbon, glow });
+
   const cross = merge([0, 1, 2, 3].map(i => i * Math.PI / 2).map(a => new THREE.PlaneGeometry(1.2, .8).translate(0, .38, 0).rotateY(a)));
   cross.attributes.normal.array.forEach((_, i, n) => { n[i] = i % 3 === 1 ? 1 : 0; });   // light tufts like the ground
   const blade = (map) => standard({ map, alphaTest: .4, roughness: 1, color: 0xd8e8c0 });

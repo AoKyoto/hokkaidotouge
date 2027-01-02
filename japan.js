@@ -322,7 +322,7 @@ export function buildJapan(scene, env) {
     sign(g, lettering(text, '#1f5b43', '#ffffff', 6, 1.2), 0, 2.4, 0);
   };
   nameBoard('大通公園', -92, 93, 0); nameBoard('雪峰峠', -92, -268, 0); nameBoard('石狩海岸通り', -251, 252, Math.PI / 2);
-  nameBoard('新港町', 607, 124, 0); nameBoard('天狗峠', 718, -136, 0); nameBoard('田園高速 新港方面', 262, -108, -Math.PI / 2); nameBoard('田園高速 札幌方面', 603, 124, Math.PI / 2);
+  nameBoard('新港町', 596, 114, 0); nameBoard('天狗峠', 718, -136, 0); nameBoard('田園高速 新港方面', 262, -108, -Math.PI / 2); nameBoard('田園高速 札幌方面', 588, 124, Math.PI / 2);
 
   // ---------- Arrow poles ----------
   const stripes = [m(0xd23b2a), m(0xf4f1ea)];
@@ -381,9 +381,10 @@ export function buildJapan(scene, env) {
 
   // ---------- Moving parts: the train and the level-crossing barriers ----------
   const train = new THREE.Group(); scene.add(train);
+  const diesel = group(0, 0, 0, 0, train), steam = group(0, 0, 0, 0, train);
   const livery = m(0xf1e6c8, { roughness: .35, metalness: .25 }), trim = m(0x2f7a52, { roughness: .4 });
   for (const offset of [-23.4, -7.8, 7.8, 23.4]) {
-    const car = group(0, offset, 0, 0, train);
+    const car = group(0, offset, 0, 0, diesel);
     box(car, livery, 0, 2.15, 0, 2.7, 2.5, 14.4);
     box(car, trim, 0, 1.35, 0, 2.76, .55, 14.44);
     box(car, dark, 0, .65, 0, 2.2, .55, 13);
@@ -392,6 +393,37 @@ export function buildJapan(scene, env) {
     for (const z of [-7.23, 7.23]) { box(car, glass, 0, 2.65, z, 2, 1, .06); for (const x of [-.8, .8]) box(car, paper, x, 1.6, z, .3, .22, .06); }
     for (const z of [-4.6, 4.6]) for (const x of [-.75, .75]) put(car, pole, dark, x, .45, z, .42, .22, .42).rotation.z = Math.PI / 2;
   }
+  // The coal train: engine in front (toward +Z, the way it runs), tender, then three open wagons.
+  const iron = m(0x17181b, { roughness: .45, metalness: .55 }), crimson = m(0x8e2a22, { roughness: .6 }), coal = m(0x0b0b0c, { roughness: 1 }), wood2 = m(0x4a3426);
+  const wheels = (g, zs, r) => { for (const z of zs) for (const x of [-.95, .95]) put(g, pole, iron, x, r, z, r, .22, r).rotation.z = Math.PI / 2; };
+  {
+    const engine = group(0, 24, 0, 0, steam);
+    box(engine, iron, 0, 1.15, 0, 2.5, .35, 13);
+    put(engine, pole, iron, 0, 2.35, 1.4, 1.05, 8.4, 1.05).rotation.x = Math.PI / 2;      // boiler
+    put(engine, pole, iron, 0, 4.0, 4.6, .36, 1.4, .36); put(engine, pole, iron, 0, 4.75, 4.6, .5, .25, .5);   // chimney
+    put(engine, pole, iron, 0, 3.55, 1.8, .45, .6, .45);
+    box(engine, iron, 0, 2.9, -4.4, 2.7, 3.2, 3.6); box(engine, crimson, 0, 4.6, -4.4, 2.9, .18, 4);
+    for (const x of [-1.37, 1.37]) box(engine, glass, x, 3.4, -4.4, .04, 1, 2);
+    box(engine, crimson, 0, 1.15, 6.6, 2.6, .5, .3); put(engine, new THREE.SphereGeometry(.26, 10, 8), paper, 0, 3.15, 5.65);
+    wheels(engine, [-3.4, -1.3, .8], .85); wheels(engine, [3.4, 5], .5);
+  }
+  const wagon = (z, length, tender) => {
+    const g = group(0, z, 0, 0, steam);
+    box(g, iron, 0, 1.05, 0, 2.4, .3, length);
+    for (const x of [-1.25, 1.25]) box(g, tender ? iron : wood2, x, 1.9, 0, .15, 1.4, length - .4);
+    for (const end of [-1, 1]) box(g, tender ? iron : wood2, 0, 1.9, end * (length / 2 - .25), 2.6, 1.4, .15);
+    box(g, coal, 0, 1.85, 0, 2.35, 1.1, length - .6);
+    for (let k = -length / 2 + 1.2; k < length / 2 - 1; k += 1.5) put(g, new THREE.DodecahedronGeometry(1), coal, Math.sin(k * 7) * .3, 2.35, k, .9, .55, .9);
+    wheels(g, [-length / 2 + 1.3, -length / 2 + 2.6, length / 2 - 2.6, length / 2 - 1.3], .55);
+  };
+  wagon(13, 7.4, true);
+  for (const z of [2.2, -10.4, -23]) wagon(z, 11.6, false);
+  // Smoke: soft puffs that rise, drift back and fade, then start again at the chimney.
+  const soft = document.createElement('canvas'); soft.width = soft.height = 64;
+  { const g = soft.getContext('2d'), f = g.createRadialGradient(32, 32, 2, 32, 32, 32); f.addColorStop(0, '#fff'); f.addColorStop(1, '#fff0'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); }
+  const puffTexture = new THREE.CanvasTexture(soft);
+  const puffs = Array.from({ length: 16 }, () => { const p = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTexture, color: 0x8b8d92, transparent: true, depthWrite: false })); steam.add(p); return p; });
+
   const crossings = [];
   for (const [ax, az, bx, bz, half] of W.SEGMENTS) {
     if ((ax - W.RAIL_X) * (bx - W.RAIL_X) > 0 || ax === bx) continue;
@@ -412,6 +444,13 @@ export function buildJapan(scene, env) {
 
   function update(state, elapsed, dt) {
     train.position.set(W.RAIL_X, 0, state.z);
+    train.visible = !(state.away > 0);
+    steam.visible = state.kind === 'steam'; diesel.visible = !steam.visible;
+    if (steam.visible) puffs.forEach((p, i) => {
+      const age = (elapsed * .45 + i / puffs.length) % 1;
+      p.position.set(Math.sin(i * 5) * age * 1.5, 5 + age * 7, 28.6 - age * 30);
+      p.scale.setScalar(1.2 + age * 5.5); p.material.opacity = .75 * (1 - age);
+    });
     let ringing = false;
     for (const a of arms) {
       const near = state.z + W.TRAIN.length / 2 > a.z - 100 && state.z - W.TRAIN.length / 2 < a.z + 12;

@@ -150,13 +150,36 @@ function addPoliceKit(view){
 // Traffic follows fixed loops in the left lane, waits for cars ahead and stops for the train.
 const trafficFiles=['./toon_japan__nissan_silvia_s13.glb','./toon_japan__toyota_corolla_ae86.glb','./japanese_police_car_low_poly.glb','./toyota_supra_-_low_poly_reuploaded.glb'];
 const traffic=[];
-for(const [route,count] of [[0,3],[1,4],[2,2],[3,5],[4,2],[5,3],[6,2]])for(let k=0;k<count;k++){
- const i=traffic.length,state=W.createTraffic(route,11+i%4*1.5,(k+.35)/count);
+const trafficPlan=[[0,2],[1,3],[2,2],[3,6],[4,3],[5,3],[6,2]];
+for(const state of W.placeTraffic(trafficPlan,W.START)){
+ const i=traffic.length;
  const view=new THREE.Group(),body=new THREE.Group();body.add(boxCar([0x294d77,0xf0f0e8,0x22252a][i%3]));view.add(body);view.rotation.order='YXZ';scene.add(view);
  const model=i%7===6?2:i%4===1?3:i%2;   // 2 is the patrol car, 3 the Supra
  if(model===2)addPoliceKit(view);
  const blinkers=createBlinkers(view);blinkers.fit(body);
  traffic.push({state,view,body,wheels:[],scale:1,model,blinkers});
+}
+// Cars left in the coin parking, copied from the traffic models in different colours.
+const parkedColours=[null,0xd8dade,0x1d2025,0xa8232a,0x2a5db0,0x5d8a6a],parkedPaints=new Map();
+const parked=W.PARKED.map(spot=>{
+ const view=new THREE.Group();view.add(boxCar(parkedColours[spot.colour]??0x8a8f96));
+ view.position.set(spot.x,W.heightAt(spot.x,spot.z)+.03,spot.z);view.rotation.y=spot.heading;scene.add(view);
+ return {view,spot};
+});
+function parkCars(template,type){
+ for(const {view,spot} of parked.filter(p=>p.spot.type===type)){
+  const copy=template.clone(true);
+  copy.traverse(o=>{
+   if(!o.isMesh)return;
+   o.castShadow=false;
+   const colour=parkedColours[spot.colour];
+   if(colour===null||!/^(Paint|Main_Colour)$/.test(o.material.name))return;
+   const key=o.material.uuid+colour;
+   if(!parkedPaints.has(key)){const paint=o.material.clone();paint.color.set(colour);paint.map=null;parkedPaints.set(key,paint);}
+   o.material=parkedPaints.get(key);
+  });
+  view.clear();view.add(copy);
+ }
 }
 trafficFiles.forEach((url,type)=>gltfLoader.load(url,(gltf)=>{
  const {model,wheels}=type===3?readyModel('supra',gltf):{model:gltf.scene,wheels:/^(tire|disk|rims)$/i};
@@ -168,6 +191,7 @@ trafficFiles.forEach((url,type)=>gltfLoader.load(url,(gltf)=>{
  }
  for(const w of rigWheels(model,wheels,-1)){w.pivot.name='wheel';w.pivot.userData={radius:w.radius,front:w.front};}
  const template=fit(model,4.3);dress(template);
+ parkCars(template,type);
  for(const vehicle of traffic.filter(v=>v.model===type)){
   const copy=template.clone(true);
   vehicle.wheels=[];copy.traverse(o=>{if(o.name==='wheel')vehicle.wheels.push({pivot:o,spin:o.children[0],...o.userData})});
@@ -349,17 +373,20 @@ function multiplayerPanel({card,add,t}){
  }
 }
 function applyTime(){graphics.setTime(menu.state.time);for(const l of headlights.children)if(l.isSpotLight)l.intensity=graphics.lamps>.9?220:0;}
+const LEVELS=['100','75','50','25','0'];
+const applyVolume=()=>sound.levels({master:menu.state.volume/100,car:menu.state.carVol/100,train:menu.state.trainVol/100,nature:menu.state.natureVol/100});
 menu=createMenu({
- settings:{language:['en',['en','ja','es']],graphics:['medium',['potato','low','medium','high']],view:['auto',['auto','near','far']],auto:['on',['on','off']],time:['day',['day','evening','night']],sound:['on',['on','off']],
+ settings:{language:['en',['en','ja','es']],graphics:['medium',['potato','low','medium','high']],view:['auto',['auto','near','far']],auto:['on',['on','off']],time:['day',['day','evening','night']],sound:['on',['on','off']],volume:['100',LEVELS],carVol:['100',LEVELS],trainVol:['100',LEVELS],natureVol:['100',LEVELS],
   car:['integra',Object.keys(CAR_NAMES)],paint:['factory',['factory',...Object.keys(COLORS).filter(c=>c!=='gold')]],
   rims:['factory',['factory','silver','black','gold','white','red']],wing:['off',['off','on']],glow:['off',['off','blue','pink','green','purple','red','yellow']],
   engine:['stock',['stock','sport','race']],brakes:['stock',['stock','sport','race']],grip:['stock',['stock','sport','race']],drift:['stock',['stock','sport','race']],ride:['stock',['stock','dropped','slammed']]},
- pages:{garage:['car','paint','rims','wing','glow'],tuning:['engine','brakes','grip','drift','ride']},names:CAR_NAMES,panels:{multiplayer:multiplayerPanel},
+ pages:{garage:['car','paint','rims','wing','glow'],tuning:['engine','brakes','grip','drift','ride'],audio:['sound','volume','carVol','trainVol','natureVol']},names:{...CAR_NAMES,...Object.fromEntries(LEVELS.map(v=>[v,v+'%']))},panels:{multiplayer:multiplayerPanel},
  onChange(key,value){
   if(key==='graphics'){graphics.setQuality(value);applyTime();}
   if(key==='time')applyTime();
   if(key==='view')graphics.setView(value);
   if(key==='sound')sound.mute(value==='off');
+  applyVolume();
   if(key==='car'){garage.select(value);applyTune();}
   if(['engine','brakes','grip','drift'].includes(key))applyTune();
   if(['paint','rims','wing','glow'].includes(key))garage.style({[key]:value});
@@ -424,7 +451,7 @@ addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 addEventListener('blur',releaseKeys);
 graphics.setQuality(menu.state.graphics);graphics.setView(menu.state.view);applyTime();updateLanguage();menu.draw();
 if(loader.classList.contains('hide'))menu.enable();
-sound.mute(menu.state.sound==='off');
+sound.mute(menu.state.sound==='off');applyVolume();
 garage.style(menu.state);garage.select(menu.state.car);applyTune();
 
 // ---------- Loop ----------
@@ -446,6 +473,7 @@ function animate(){requestAnimationFrame(animate);const seconds=clock.getDelta()
   if(vehicle.view.visible){vehicle.blinkers.set(turnSignal(s),clock.elapsedTime);}
   if(vehicle.view.visible)turnWheels(vehicle.wheels,vehicle.scale,-1,menu.open?0:s.speed,0,dt);
  }
+ for(const {view,spot} of parked)view.visible=Math.hypot(spot.x-camera.position.x,spot.z-camera.position.z)<(menu.state.graphics==='potato'?70:170);
  policeLamps.forEach((material,k)=>material.color.set((Math.floor(clock.elapsedTime*5)+k)%2?0xff1808:0x4a0804));
  const input={
   handbrake:keys[' ']||touch.handbrake,throttle:keys.w||keys.arrowup||touch.throttle,brake:keys.s||keys.arrowdown||touch.brake,
