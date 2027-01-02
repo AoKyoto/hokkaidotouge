@@ -4,7 +4,7 @@ import * as W from './world.js';
 import { buildEnvironment } from './environment.js';
 import { createGraphics } from './graphics.js';
 import { buildJapan } from './japan.js';
-import { createMenu, areaAt } from './menu.js';
+import { createMenu, areaAt, TEXT } from './menu.js';
 import { createSound } from './sound.js';
 import { createSkidMarks } from './skid.js';
 import { createNet, cleanCode, cleanName, MAX_PLAYERS } from './net.js';
@@ -34,6 +34,9 @@ const unitBox=new THREE.BoxGeometry(1,1,1);
 // ---------- Loading screen ----------
 let menu;
 const loader=document.querySelector('#loader');
+// The menu does not exist yet, so the loading screen reads the saved language itself.
+const loadingText=(()=>{let saved;try{saved=localStorage.getItem('nr-language');}catch{}return (TEXT[saved]||TEXT.en).loading+'…';})();
+document.querySelector('#loaderText').textContent=loadingText;
 function loaded(){
  document.querySelector('#loaderFill').style.width='100%';
  document.querySelector('#loaderPercent').textContent='100%';
@@ -44,7 +47,7 @@ manager.onProgress=(url,done,total)=>{
  const percent=Math.round(done/total*100)+'%',name=url.split('/').pop().replace(/_/g,' ').replace('.glb','');
  document.querySelector('#loaderFill').style.width=percent;
  document.querySelector('#loaderPercent').textContent=percent;
- document.querySelector('#loaderText').textContent=name.length>40?'Loading models…':'Loading '+name;
+ document.querySelector('#loaderText').textContent=loadingText;
 };
 manager.onLoad=()=>setTimeout(loaded,400);
 setTimeout(loaded,25000);   // never trap the player on the loading screen
@@ -274,7 +277,6 @@ document.documentElement.classList.toggle('touch-device', mobileDevice);
 touchHud.style.display = mobileDevice ? 'flex' : 'none';
 const deviceIndicator = document.createElement('div');
 deviceIndicator.id = 'deviceIndicator';
-deviceIndicator.textContent = mobileDevice ? 'MOBILE · TOUCH CONTROLS' : 'DESKTOP · KEYBOARD';
 deviceIndicator.style.cssText = 'position:fixed;left:24px;top:82px;z-index:6;padding:6px 9px;border:1px solid #ffffff66;border-radius:3px;background:#14232c88;color:#fff;font:700 9px Arial,sans-serif;letter-spacing:1px;text-shadow:0 1px 4px #000;pointer-events:none';
 document.body.appendChild(deviceIndicator);
 const steeringWheel = document.querySelector('#steeringWheel');
@@ -408,6 +410,11 @@ function updateLanguage(){
  text('#brandSub',menu.state.language==='ja'?'EBETSU HORIZON':'江別ホライズン');
  text('#helpText',t.help);
  text('#cameraLabel',cameraMode?t.cockpit:t.chase);
+ text('#deviceIndicator',mobileDevice?t.mobile:t.desktop);
+ text('#touchGas',t.gas);text('#touchDrift',t.handbrake);
+ document.querySelector('#touchBrake').innerHTML=`${t.brakePedal}<br><small>${t.reverse}</small>`;
+ for(const [id,label] of [['#touchLeft',t.steerLeft],['#touchRight',t.steerRight]])document.querySelector(id).setAttribute('aria-label',label);
+ steeringWheel.setAttribute('aria-label',t.steering);
  updateRoom();
 }
 addEventListener('keydown',e=>{

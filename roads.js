@@ -49,15 +49,21 @@ export function buildRoads({ batch, ribbon, glow }) {
     g.font = '900 100px Merriweather,serif'; g.fillText('P', w / 2, 70); g.font = '900 34px "Noto Serif JP",serif'; g.fillText('駐車場', w / 2, 155, w - 8);
   }), side: THREE.DoubleSide });
   const machine = standard({ color: 0xf0b428, roughness: .5 }), screen = standard({ color: 0x1c2b36, roughness: .2 }), pole = standard({ color: 0x8c9095, metalness: .6 });
-  for (const lot of W.PARKING) {
-    const turn = lot.alongX ? 0 : Math.PI / 2;
-    // Places in the lot's own frame: u runs along the row, v across it.
-    const put = (geometry, material, u, y, v) => batch(geometry, material, { matrix: at(lot.x + (lot.alongX ? u : v), y, lot.z + (lot.alongX ? 0 : u), turn) });
-    put(flatPlane(16, 7), slab, 0, .025, 0);
-    for (let k = 0; k <= 5; k++) put(flatPlane(.12, 5), white, -8 + k * 2.8, .04, 0);
-    for (let k = 0; k < 5; k++) put(box(1.5, .12, .25), stopper, -6.6 + k * 2.8, .08, -2.4);
-    put(box(.7, 1.3, .5), machine, 7, .65, 0); put(box(.45, .3, .52), screen, 7, 1.0, 0);
-    put(box(.12, 3, .12), pole, 7, 1.5, 2.6); put(new THREE.PlaneGeometry(.9, 1.35), sign, 7, 3.4, 2.6);
+  for (const [n, lot] of W.PARKING.entries()) {
+    const drive = W.DRIVES[n], face = lot.face;
+    const put = (geometry, material, x, y, z) => batch(geometry, material, { matrix: at(x, y, z) });
+    put(flatPlane(lot.w, lot.d), slab, lot.x, .03, lot.z);
+    put(flatPlane(drive.w, drive.d), slab, drive.x, .036, drive.z);
+    // Edge lines down the driveway, and an arrow in.
+    for (const side of [-2.25, 2.25]) put(flatPlane(drive.w - 3.5, .12), white, drive.x - face * 1.2, .05, drive.z + side);
+    for (const z of [...lot.bays.map(z => z - 1.4), lot.bays.at(-1) + 1.4]) put(flatPlane(5, .12), white, lot.x - face * 2.6, .045, z);
+    for (const z of lot.bays) put(box(.25, .12, 1.5), stopper, lot.x - face * 4.9, .08, z);
+    // A low wall closes the back of the lot.
+    put(box(.2, .7, lot.d), pole, lot.x - face * 5.3, .35, lot.z);
+    const m = lot.machine;
+    put(box(.5, 1.3, .7), machine, m.x, .65, m.z); put(box(.52, .3, .45), screen, m.x, 1, m.z);
+    const s = drive.sign;
+    put(box(.12, 3, .12), pole, s.x, 1.5, s.z); put(new THREE.PlaneGeometry(.9, 1.35), sign, s.x, 3.4, s.z);
   }
 
   // ---------- Painted words and symbols ----------

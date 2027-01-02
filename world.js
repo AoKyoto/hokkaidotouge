@@ -357,39 +357,64 @@ export const GANTRIES = [CURVES[3], CURVES[4]].flatMap(({ path, half }) => [[9, 
   const [ax, az] = path[i - 1], [bx, bz] = path[i + 1], l = Math.hypot(bx - ax, bz - az) || 1;
   return { x: path[i][0], z: path[i][1], dx: (bx - ax) / l * way, dz: (bz - az) / l * way, half, to };
 }));
-// Coin parking beside the shops: a row of bays, some with cars left in them.
-export const PARKING = [], PARKED = [];
+// Coin parking behind the shops: one lot per row, reached by a paved driveway from the street.
+export const PARKING = [], DRIVES = [], PARKED = [];
 {
-  const fits = lot => {
-    for (let x = -lot.w / 2; x <= lot.w / 2; x += lot.w / 8) for (let z = -lot.d / 2; z <= lot.d / 2; z += lot.d / 8) {
-      const px = lot.x + x, pz = lot.z + z;
-      if (distanceToRoad(px, pz) < ROAD_HALF + 4 || Math.abs(heightAt(px, pz)) > .3 || Math.abs(px - RAIL_X) < 14) return false;
+  const rows = [];
+  for (const s of [...SHOPS].sort((a, b) => a.x - b.x || a.face - b.face || a.z - b.z)) {
+    const row = rows.at(-1);
+    if (row && row[0].x === s.x && row[0].face === s.face && s.z - row.at(-1).z <= 22) row.push(s); else rows.push([s]);
+  }
+  const solid = [...FLAGS, ...POLES, ...LANTERNS, ...SIGNS];
+  const clear = (r, blockers, margin) => {
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 24; j++) {
+      const x = r.x - r.w / 2 + r.w * i / 8, z = r.z - r.d / 2 + r.d * j / 24;
+      if (distanceToRoad(x, z) < ROAD_HALF - .3 || Math.abs(heightAt(x, z)) > .3 || Math.abs(x - RAIL_X) < 14) return false;
     }
-    return ![...LANDMARKS, ...SHOPS, ...SUBWAYS, ...BUILDINGS, ...PADDIES].some(o => overlap(lot, o, .6)) &&
-      !PARKING.some(o => overlap(lot, o, 12)) && !precinct(lot.x, lot.z, 8) &&
-      ![...VENDING, ...FLAGS, ...POLES, ...LANTERNS, ...SIGNS].some(p => inRect(p.x, p.z, 1, [lot]));
+    return !blockers.some(o => overlap(r, o, margin)) && !solid.some(p => inRect(p.x, p.z, .6, [r]));
   };
   const pick = seeded(77);
-  for (const s of SHOPS) {
-    if (PARKING.length >= 14) break;
-    const lot = [[-s.face * 9.4, 0, false], [0, 10.9, true], [0, -10.9, true], [-s.face * 17, 0, true], [s.face * 14, 0, false], [0, 22, true], [0, -22, true]]
-      .map(([ox, oz, alongX]) => rect(s.x + ox, s.z + oz, alongX ? 16 : 7, alongX ? 7 : 16, { alongX })).find(fits);
-    if (!lot) continue;
-    PARKING.push(lot);
-    for (let bay = 0; bay < 5; bay++) {
-      if (pick() > .62 || PARKED.length >= 32) continue;
-      const along = -8 + 1.4 + bay * 2.8, nose = pick() < .5 ? 0 : Math.PI;
-      PARKED.push({ x: lot.x + (lot.alongX ? along : 0), z: lot.z + (lot.alongX ? 0 : along), heading: (lot.alongX ? 0 : Math.PI / 2) + nose, alongX: lot.alongX, type: [0, 1, 3][Math.floor(pick() * 3)], colour: Math.floor(pick() * 6) });
+  for (const row of rows) {
+    const { x, face } = row[0], first = row[0].z - 6.5, last = row.at(-1).z + 6.5;
+    const back = x - face * 5.5, road = x + face * 17;
+    const middle = back - face * 5.2;                              // 10.4 m deep: an aisle, then the bays
+    // Where the driveway can pass: either end of the row, or a gap between two shops.
+    const ways = [last + 3, first - 3, ...row.slice(1).map((s, i) => (s.z + row[i].z) / 2)];
+    let lot = null, drive = null;
+    for (const length of [last - first, (last - first) * .6, 17]) for (const z of ways) {
+      if (lot) break;
+      const from = Math.max(first, Math.min(z - length / 2, last - length));
+      const lo = Math.min(from, z - 2.6), hi = Math.max(from + Math.min(length, last - first), z + 2.6);
+      const area = rect(middle, (lo + hi) / 2, 10.4, hi - lo, { face });
+      const lane = rect((road - face * 6 + back) / 2, z, Math.abs(road - face * 6 - back), 5, { face, road });
+      // A house in the way makes room for the parking; landmarks, shops and paddies do not.
+      const fixed = [...LANDMARKS, ...SHOPS, ...SUBWAYS, ...PADDIES];
+      if (clear(area, [...fixed, ...PARKING], .4) && clear(lane, fixed, .3) && !precinct(area.x, area.z, 6)) { lot = area; drive = lane; }
     }
+    if (!lot) continue;
+    PARKING.push(lot); DRIVES.push(drive);
+    for (let i = VENDING.length - 1; i >= 0; i--) if (inRect(VENDING[i].x, VENDING[i].z, 1, [lot, drive])) VENDING.splice(i, 1);   // make way
+    for (let i = BUILDINGS.length - 1; i >= 0; i--) if (overlap(BUILDINGS[i], lot, 1) || overlap(BUILDINGS[i], drive, 1)) BUILDINGS.splice(i, 1);
+    const count = Math.floor((lot.d - 1.6) / 2.8), start = lot.z - count * 1.4;
+    lot.bays = Array.from({ length: count }, (_, i) => start + i * 2.8 + 1.4);
+    // Up to four cars, scattered along the row.
+    const used = lot.bays.map(z => [pick(), z]).sort((a, b) => a[0] - b[0]).slice(0, 2 + Math.floor(pick() * 3));
+    for (const [, z] of used) {
+      PARKED.push({ x: lot.x - face * 2.6, z, heading: Math.PI / 2 + (pick() < .5 ? 0 : Math.PI), alongX: false, type: [0, 1, 3][Math.floor(pick() * 3)], colour: Math.floor(pick() * 6) });
+    }
+    // The pay machine sits at one end; the P sign marks the way in from the street.
+    lot.machine = { x: lot.x - face * 4, z: lot.z + lot.d / 2 - .5, r: .4 };
+    drive.sign = { x: road - face * 9.9, z: drive.z + 3.1, r: .2 };
   }
-  // The pay machine stands at the spare end of the row.
-  for (const lot of PARKING) lot.machine = { x: lot.x + (lot.alongX ? 7 : 0), z: lot.z + (lot.alongX ? 0 : 7), r: .5 };
-  for (const list of [TREES, BLOSSOMS]) for (let i = list.length - 1; i >= 0; i--) if (inRect(list[i].x, list[i].z, 1.5, PARKING)) list.splice(i, 1);
+  for (const list of [TREES, BLOSSOMS]) for (let i = list.length - 1; i >= 0; i--) if (inRect(list[i].x, list[i].z, 1.5, [...PARKING, ...DRIVES])) list.splice(i, 1);
 }
-export const onPavement = (x, z) => onSidewalk(x, z) || inRect(x, z, 0, PARKING);
+export const onPavement = (x, z) => onSidewalk(x, z) || inRect(x, z, 0, PARKING) || inRect(x, z, 0, DRIVES);
+
+// The fried chicken shop: the one nearest the start.
+Object.assign([...SHOPS].sort((a, b) => Math.hypot(a.x - START.x, a.z - START.z) - Math.hypot(b.x - START.x, b.z - START.z))[0], { chicken: true });
 
 export const CIRCLES = [
-  ...PARKING.map(lot => lot.machine),
+  ...PARKING.map(lot => lot.machine), ...DRIVES.map(drive => drive.sign),
   ...GANTRIES.flatMap(g => [-1, 1].map(s => ({ x: g.x - g.dz * (g.half + 2) * s, z: g.z + g.dx * (g.half + 2) * s, r: .3 }))),
   ...ROCKS, ...POLES, ...barriers, ...LANTERNS, ...ARROWS, ...FLAGS, ...VENDING, ...TREES, ...BLOSSOMS, ...POSTS,
   ...TORII.flatMap(t => [-1, 1].map(s => ({ x: t.x - t.dz * t.half * s, z: t.z + t.dx * t.half * s, r: .5 }))),
@@ -447,7 +472,11 @@ for (const [xs, zs] of [[GRID, GRID], [CITY.xs, CITY.zs]]) for (const alongZ of 
       const p = alongZ ? { x: off, z: along, w: 3.1, d: step, side } : { x: along, z: off, w: step, d: 3.1, side };
       // Leave a gap where another road cuts through.
       const clear = [-.5, 0, .5].every(t => distanceToRoad(p.x + (alongZ ? 0 : t * step), p.z + (alongZ ? t * step : 0)) > 7.4);
-      if (clear && !RECTS.some(r => p.x + p.w / 2 > r.minX && p.x - p.w / 2 < r.maxX && p.z + p.d / 2 > r.minZ && p.z - p.d / 2 < r.maxZ)) SIDEWALKS.push(p);
+      if (!clear || RECTS.some(r => p.x + p.w / 2 > r.minX && p.x - p.w / 2 < r.maxX && p.z + p.d / 2 > r.minZ && p.z - p.d / 2 < r.maxZ)) continue;
+      // The kerb drops away where a driveway crosses.
+      const gate = alongZ && DRIVES.find(d => Math.abs(d.x - p.x) < d.w / 2 + p.w / 2 && Math.abs(d.z - p.z) < d.d / 2 + p.d / 2);
+      if (!gate) { SIDEWALKS.push(p); continue; }
+      for (const [lo, hi] of [[p.z - p.d / 2, gate.z - gate.d / 2], [gate.z + gate.d / 2, p.z + p.d / 2]]) if (hi - lo > .3) SIDEWALKS.push({ ...p, z: (lo + hi) / 2, d: hi - lo });
     }
   }
 }

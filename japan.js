@@ -134,7 +134,7 @@ export function buildJapan(scene, env) {
 
   // ---------- Shops ----------
   for (const s of W.SHOPS) {
-    const [name, background, ink] = SHOP_STYLES[s.kind % SHOP_STYLES.length];
+    const [name, background, ink] = s.chicken ? ['北のザンギ FRIED CHICKEN', '#b3201f', '#ffffff'] : SHOP_STYLES[s.kind % SHOP_STYLES.length];
     const g = group(s.x, s.z, s.face > 0 ? 0 : Math.PI);      // local +X is the shop front
     const old = s.kind % 3 === 0;
     box(g, [cream, darkWood, plaster, brick, wood][s.kind % 5], -.4, 3.1, 0, 8.6, 6.2, 12.4);
@@ -150,6 +150,19 @@ export function buildJapan(scene, env) {
     const label = name.split(' ')[0];
     sign(g, lettering(label, background, ink, .85, 3.8, true), 4.75, 4.6, -6.1);
     sign(g, lettering(label, background, ink, .85, 3.8, true), 4.75, 4.6, -6.12, Math.PI);
+    if (s.chicken) {
+      // A drumstick sign on the roof (zangi is Hokkaido's fried chicken).
+      const art = paint('drumstick', 256, 256, (c, w) => {
+        c.fillStyle = '#fff4dc'; c.beginPath(); c.arc(w / 2, w / 2, 124, 0, 7); c.fill();
+        c.lineWidth = 14; c.strokeStyle = '#b3201f'; c.stroke();
+        c.strokeStyle = '#e9dfc8'; c.lineWidth = 26; c.lineCap = 'round'; c.beginPath(); c.moveTo(134, 128); c.lineTo(190, 184); c.stroke();
+        c.fillStyle = '#c9781f'; c.beginPath(); c.ellipse(103, 98, 66, 50, Math.PI / 4, 0, 7); c.fill();
+        c.fillStyle = '#e39a36'; for (const [x, y, r] of [[80, 76, 13], [112, 88, 10], [94, 112, 11], [128, 116, 8]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+      });
+      art.alphaTest = .5;
+      for (const [x, turn] of [[3.06, Math.PI / 2], [2.94, -Math.PI / 2]]) sign(g, new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), art), x, old ? 10 : 8.4, 0, turn);
+      box(g, dark, 3, old ? 8 : 7.2, 0, .1, 2.4, .25);
+    }
     if (s.kind % 2) for (const z of [2.4, 5.6]) put(g, new THREE.SphereGeometry(.3, 8, 8), lantern, 4.6, 2.6, z, 1, 1.35, 1);
   }
 
